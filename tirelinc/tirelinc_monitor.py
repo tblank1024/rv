@@ -30,6 +30,7 @@ import os
 import subprocess
 import sys
 import time
+from collections import deque
 from datetime import datetime
 
 from bleak import BleakClient, BleakScanner, BleakError
@@ -116,9 +117,13 @@ _current_faults: set   = set() # tire names currently in fault state
 def ts():
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
+_RECENT_LOG = deque(maxlen=400)   # in-memory ring, dumped when the data stream stalls
+
 def log(msg, level=0):
     if level <= DEBUG or level == 0:
-        print(f"[{ts()}] {msg}", flush=True)
+        line = f"[{ts()}] {msg}"
+        _RECENT_LOG.append(line)
+        print(line, flush=True)
 
 def dbg(msg):
     log(msg, level=1)
@@ -465,13 +470,52 @@ def _beat():
         pass        # a read-only or full /tmp must not take the service down
 
 
+DIAG_DIR       = os.environ.get('TIRE_DIAG_DIR', '/diag')
+DIAG_AFTER_MIN = int(os.environ.get('TIRE_DIAG_AFTER_MINUTES', '8'))   # before the healthcheck (10 min) trips
+DIAG_KEEP      = 5
+
+
+def dump_stall_diagnostics(silent_for):
+    """Save the last log lines + adapter state while the stall is happening.
+
+    The container logs live in a RAM-only journal and the restart that follows
+    a stall wipes the evidence (four ~36 min outages so far, cause unknown).
+    One small file per outage, newest DIAG_KEEP kept, so SD wear is negligible.
+    """
+    try:
+        os.makedirs(DIAG_DIR, exist_ok=True)
+        parts = [f"TireLinc stall diagnostics {ts()} (silent {int(silent_for)} s)", "",
+                 "== last log lines =="] + list(_RECENT_LOG)
+        for title, cmd in (("hciconfig -a", ["hciconfig", "-a"]),
+                           ("bluetoothctl list", ["bluetoothctl", "list"]),
+                           ("btmgmt info", ["btmgmt", "info"])):
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+                parts += ["", f"== {title} ==", (r.stdout + r.stderr).strip()]
+            except Exception as e:
+                parts += ["", f"== {title} ==", f"failed: {e}"]
+        path = os.path.join(DIAG_DIR, f"stall-{datetime.now():%Y%m%d-%H%M%S}.log")
+        with open(path, 'w') as fh:
+            fh.write("\n".join(parts) + "\n")
+        old = sorted(f for f in os.listdir(DIAG_DIR) if f.startswith('stall-'))[:-DIAG_KEEP]
+        for f in old:
+            os.remove(os.path.join(DIAG_DIR, f))
+        log(f"Stall diagnostics saved to {path}")
+    except Exception as e:
+        log(f"Stall diagnostics failed: {e}")
+
+
 async def staleness_watchdog():
     stale_secs = STALE_MINUTES * 60
     exit_secs = STALE_EXIT_MIN * 60
     warned_at = 0.0
+    diag_done_for = 0.0      # _last_data_ts value we already dumped for (one dump per stall)
     while True:
         await asyncio.sleep(60)
         silent_for = time.time() - _last_data_ts
+        if silent_for > DIAG_AFTER_MIN * 60 and diag_done_for != _last_data_ts:
+            diag_done_for = _last_data_ts
+            await asyncio.get_running_loop().run_in_executor(None, dump_stall_diagnostics, silent_for)
         if silent_for > exit_secs:
             log(f"FATAL: no tire data for {int(silent_for // 60)} min "
                 f"(limit {STALE_EXIT_MIN} min); exiting so Docker restarts us")

@@ -135,6 +135,8 @@ services:
     healthcheck:
       # A missing file counts as unhealthy: it means nothing has been
       # published yet, which is a real failure, not a warm-up.
+      # 600 s (was 1800): normal gaps are <= ~4 min, so a stall is caught in ~12-16 min
+      # instead of ~36; autoheal restarts it. The app dumps diagnostics to ./tirelinc-diag at 8 min.
       test: ["CMD-SHELL", "python3 -c \"import os,sys,time; p='/tmp/bat2mqtt.alive'; sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p) < 180 else 1)\""]
       interval: 60s
       timeout: 10s
@@ -194,6 +196,8 @@ services:
       - /var/run/dbus:/var/run/dbus:rw
       - /sys/class/bluetooth:/sys/class/bluetooth:ro
       - /sys/devices:/sys/devices:ro
+      # Stall diagnostics (last log lines + adapter state), one small file per outage.
+      - ./tirelinc-diag:/diag
     devices:
       - /dev/bus/usb:/dev/bus/usb
     # De-privileged: bleak talks to host bluetoothd over D-Bus, no raw
@@ -222,7 +226,9 @@ services:
     healthcheck:
       # A missing file counts as unhealthy: it means nothing has been
       # published yet, which is a real failure, not a warm-up.
-      test: ["CMD-SHELL", "python3 -c \"import os,sys,time; p='/tmp/tirelinc.alive'; sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p) < 1800 else 1)\""]
+      # 600 s (was 1800): normal gaps are <= ~4 min, so a stall is caught in ~12-16 min
+      # instead of ~36; autoheal restarts it. The app dumps diagnostics to ./tirelinc-diag at 8 min.
+      test: ["CMD-SHELL", "python3 -c \"import os,sys,time; p='/tmp/tirelinc.alive'; sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p) < 600 else 1)\""]
       interval: 120s
       timeout: 10s
       retries: 3

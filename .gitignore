@@ -15,3 +15,4 @@ docker/.env
 
 # MQTT password hashes - never commit
 docker/mqtt/config/mosquitto.passwd
+docker/tirelinc-diag/
