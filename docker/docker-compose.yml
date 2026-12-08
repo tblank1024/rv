@@ -122,6 +122,10 @@ services:
       - BT_ADAPTER_MAC=08:BE:AC:35:8E:5E
       # The battery monitor itself (the BLE peripheral we connect to).
       - BAT_DEV_MAC=F8:33:31:56:ED:16
+    # /tmp holds only the liveness heartbeat file, rewritten every few seconds:
+    # keep it in RAM so it never touches the SD card.
+    tmpfs:
+      - /tmp:size=8m
     # gatttool can stay alive and simply stop notifying, which froze this
     # service twice in two days with no error at all. The process now exits on
     # its own after BAT_STALE_EXIT so restart: unless-stopped recovers it; this
@@ -215,6 +219,10 @@ services:
       - BT_ADAPTER_MAC=C8:7F:54:97:71:1B
       # The TireLinc repeater (the BLE peripheral we connect to).
       - TIRELINC_MAC=F4:CF:A2:85:D0:62
+    # /tmp holds only the liveness heartbeat file, rewritten every few seconds:
+    # keep it in RAM so it never touches the SD card.
+    tmpfs:
+      - /tmp:size=8m
     # Tires can legitimately be quiet for a few minutes, so the window is much
     # wider than the battery's. TIRE_STALE_MINUTES (15) still warns over MQTT;
     # TIRE_STALE_EXIT_MINUTES (45) exits so Docker restarts us.
