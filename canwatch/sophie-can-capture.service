@@ -1,0 +1,13 @@
+[Unit]
+Description=Capture RV-C frames when the inverter/charger goes silent
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 /home/tblank/code/tblank1024/rv/canwatch/can_silence_capture.py
+Restart=always
+RestartSec=10
+Nice=10
+MemoryMax=150M
+
+[Install]
+WantedBy=default.target
